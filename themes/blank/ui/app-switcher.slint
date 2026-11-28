@@ -1,0 +1,121 @@
+export struct RunningApp { id: string, name: string, state: string, preview: bool }
+export component AppSwitcher inherits Rectangle {
+    in property <bool> active;
+    in property <[RunningApp]> apps;
+    in property <string> message;
+    callback request(string, string);
+    background: transparent;
+    out property <float> card-width: max(120, min(340, min(root.height / 1px - 112, root.width / 1px - 64)));
+    out property <float> card-height: card-width;
+    out property <float> first-x: (root.width / 1px - card-width) / 2;
+    out property <float> card-y: (root.height / 1px - card-height) / 2;
+    out property <float> step: card-width * 0.55;
+    out property <float> side-scale: 0.80;
+    out property <int> focused-index: min(max(0, apps.length - 1), max(0, round(scroll-x / step)));
+    out property <float> scroll-x: 0;
+    property <float> scroll-target: 0;
+    property <float> scroll-velocity: 0;
+    out property <float> entry-lift: 0;
+    property <float> entry-velocity: 0;
+    pure function scale-for(index: int) -> float {
+        return 1 / (1 + (1 / root.side-scale - 1) * abs(index - root.scroll-x / root.step));
+    }
+    pure function inset-for(index: int) -> float {
+        return root.card-width * (1 - root.scale-for(index)) / 2;
+    }
+    pure function x-for(index: int) -> float {
+        return root.first-x + root.step * (index - root.scroll-x / root.step) * 1.55
+            / (1 + 0.55 * abs(index - root.scroll-x / root.step)) + root.inset-for(index);
+    }
+    in property <int> pointer-index: -1;
+    out property <string> drag-id;
+    out property <float> drag-y: 0;
+    property <float> max-scroll: max(0, (apps.length - 1) * step);
+    property <length> press-x;
+    property <length> press-y;
+    property <float> press-scroll;
+    property <int> direction: 0;
+    property <int> hit-index: -1;
+    property <bool> dismiss-pending: false;
+    property <bool> wheel-settling: false;
+    changed active => { root.scroll-x = root.max-scroll; root.scroll-target = root.max-scroll; root.scroll-velocity = 0; root.entry-lift = root.active ? 36 : 0; root.entry-velocity = 0; root.drag-id = ""; root.drag-y = 0; root.dismiss-pending = false; }
+    changed message => { if root.message != "" { root.drag-y = 0; root.dismiss-pending = false; } }
+    changed max-scroll => { root.scroll-target = min(root.scroll-target, root.max-scroll); }
+    Timer { interval: 120ms; running: root.wheel-settling;
+        triggered => { root.wheel-settling = false; root.scroll-target = min(root.max-scroll, max(0, round(root.scroll-x / root.step) * root.step)); }
+    }
+    Timer {
+        interval: 16ms;
+        running: root.active && ((!touch.pressed && !root.wheel-settling && (abs(root.scroll-target - root.scroll-x) > 0.01 || abs(root.scroll-velocity) > 0.01)) || abs(root.entry-lift) > 0.01 || abs(root.entry-velocity) > 0.01);
+        triggered => {
+            if !touch.pressed && !root.wheel-settling {
+                root.scroll-velocity += ((root.scroll-target - root.scroll-x) * 360 - root.scroll-velocity * 30) * 0.016;
+                root.scroll-x += root.scroll-velocity * 0.016;
+                if abs(root.scroll-target - root.scroll-x) < 0.01 && abs(root.scroll-velocity) < 0.01 {
+                    root.scroll-x = root.scroll-target; root.scroll-velocity = 0;
+                }
+            }
+            root.entry-velocity += (-root.entry-lift * 380 - root.entry-velocity * 28) * 0.016;
+            root.entry-lift += root.entry-velocity * 0.016;
+            if abs(root.entry-lift) < 0.01 && abs(root.entry-velocity) < 0.01 { root.entry-lift = 0; root.entry-velocity = 0; }
+        }
+    }
+    animate drag-y { duration: touch.pressed ? 0ms : 180ms; easing: ease-out; }
+
+    if root.message != "": Text { y: root.height - 56px; width: parent.width; text: root.message; color: #ffffffb0; font-size: 15px; horizontal-alignment: center; }
+    if apps.length == 0: Text { text: "No open apps"; color: white; font-size: 24px; horizontal-alignment: center; vertical-alignment: center; }
+    for app[index] in root.apps: Rectangle {
+        property <bool> foreground: index == root.focused-index;
+        property <float> card-scale: root.scale-for(index);
+        property <float> inset: root.card-width * (1 - card-scale) / 2;
+        property <float> scaled-width: root.card-width * card-scale;
+        property <float> crop-offset: index > root.focused-index ? max(0, root.x-for(index - 1) + root.card-width * root.scale-for(index - 1) - root.x-for(index)) : 0;
+        property <float> exposed-width: foreground ? scaled-width : min(scaled-width, (index < root.focused-index ? root.x-for(index + 1) - root.x-for(index) : scaled-width - self.crop-offset));
+        x: (root.x-for(index) + self.crop-offset) * 1px;
+        y: (root.card-y + root.entry-lift + self.inset + (root.drag-id == app.id ? root.drag-y : 0)) * 1px;
+        // Keep the centered card fully visible, with neighboring cards tucked behind it.
+        width: self.exposed-width * 1px;
+        height: root.card-height * self.card-scale * 1px;
+        clip: true;
+        background: transparent;
+        border-width: 1px; border-color: #ffffff50; border-radius: 18px;
+        if !app.preview: Text { y: 0px; height: parent.height; text: app.state == "Stopping" ? "Closing…" : "No window to preview"; color: #ffffffa0; horizontal-alignment: center; vertical-alignment: center; }
+    }
+    Timer { interval: 180ms; running: root.dismiss-pending && root.active;
+        triggered => { root.dismiss-pending = false; root.request("close", root.drag-id); }
+    }
+    touch := TouchArea {
+        enabled: root.active && !root.dismiss-pending;
+        pointer-event(event) => {
+            if event.kind == PointerEventKind.down {
+                root.press-x = self.mouse-x; root.press-y = self.mouse-y;
+                root.wheel-settling = false; root.scroll-target = root.scroll-x; root.scroll-velocity = 0; root.press-scroll = root.scroll-x; root.direction = 0; root.drag-y = 0;
+                root.hit-index = root.pointer-index;
+                root.drag-id = root.hit-index >= 0 && root.hit-index < root.apps.length ? root.apps[root.hit-index].id : "";
+            }
+            if event.kind == PointerEventKind.up {
+                if root.direction == 2 && root.drag-y <= -60 && self.mouse-x >= 0px {
+                    root.drag-y = -root.height / 1px; root.dismiss-pending = true;
+                } else if root.direction == 0 && root.drag-id != "" && abs(self.mouse-x - root.press-x) < 10px && abs(self.mouse-y - root.press-y) < 10px {
+                    root.request("activate", root.drag-id);
+                } else if root.direction == 0 && root.drag-id == "" && self.mouse-x >= 0px && self.mouse-y >= 0px
+                    && abs(self.mouse-x - root.press-x) < 10px && abs(self.mouse-y - root.press-y) < 10px {
+                    root.request("home", "");
+                } else {
+                    root.drag-y = 0;
+                    if root.direction == 1 { root.scroll-target = min(root.max-scroll, max(0, round(root.scroll-x / root.step) * root.step)); }
+                }
+            }
+        }
+        moved => {
+            if self.pressed {
+                if root.direction == 0 && (abs(self.mouse-x - root.press-x) > 8px || abs(self.mouse-y - root.press-y) > 8px) {
+                    root.direction = root.drag-id != "" && abs(self.mouse-y - root.press-y) > abs(self.mouse-x - root.press-x) ? 2 : 1;
+                }
+                if root.direction == 1 { root.scroll-x = min(root.max-scroll, max(0, root.press-scroll - (self.mouse-x - root.press-x) / 1px)); root.scroll-target = root.scroll-x; }
+                if root.direction == 2 { root.drag-y = min(0, (self.mouse-y - root.press-y) / 1px); }
+            }
+        }
+        scroll-event(event) => { root.scroll-x = min(root.max-scroll, max(0, root.scroll-x - (event.delta-x != 0px ? event.delta-x : event.delta-y) / 1px * 3)); root.scroll-target = root.scroll-x; root.scroll-velocity = 0; root.wheel-settling = true; return accept; }
+    }
+}

@@ -1,0 +1,44 @@
+import { AppTile } from "app-tile.slint";
+export struct App { id: string, name: string, selected: bool, state: string }
+export struct Pane { slot: int, x: float, y: float, w: float, h: float, name: string, selected: bool, occupied: bool }
+
+export component SplitView inherits Rectangle {
+    in property <[Pane]> panes;
+    in property <[App]> apps;
+    in property <bool> resizing;
+    callback activate(int, string);
+    background: transparent;
+    for pane in root.panes: Rectangle {
+        x: pane.x * 1px; y: pane.y * 1px;
+        width: pane.w * 1px; height: pane.h * 1px;
+        background: transparent;
+        if !pane.occupied: Rectangle {
+            y: 0px; height: parent.height; width: parent.width;
+            background: #18243bf0;
+            for app[index] in root.apps: AppTile {
+                x: mod(index, 3) * parent.width / 3;
+                y: floor(index / 3) * parent.height / 2;
+                width: parent.width / 3;
+                height: parent.height / 2;
+                label: app.name;
+                activate => { root.activate(pane.slot, app.id); }
+            }
+        }
+        if root.resizing: Rectangle {
+            y: 0px; width: parent.width; height: parent.height;
+            background: #17213966;
+        }
+    }
+    if root.panes.length == 2: Rectangle {
+        x: (root.panes[0].x + root.panes[0].w) * 1px;
+        y: root.panes[0].y * 1px;
+        width: 8px; height: root.panes[0].h * 1px;
+        background: root.resizing ? #ffffff60 : #10182b;
+        Rectangle {
+            width: 4px; height: 54px;
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+            border-radius: 2px; background: #ffffffc0;
+        }
+    }
+}

@@ -1,0 +1,105 @@
+import { AppSwitcher, RunningApp } from "app-switcher.slint";
+import { GestureBar } from "gesture-bar.slint";
+import { SplitView, App, Pane } from "split-view.slint";
+import { AppTile } from "app-tile.slint";
+// Blank Theme API v2 starter. Add your visual components below the geometry.
+
+export component ShellTheme inherits Window {
+    background: transparent;
+    in property <bool> right-taskbar;
+    in property <bool> snapshot-mode: false;
+    in property <bool> switcher-background-mode: false;
+    in property <int> switcher-pointer-index: -1;
+    in property <bool> switcher-open: false;
+    in property <[RunningApp]> running-apps;
+    out property <float> switcher-first-x: switcher.first-x;
+    out property <float> switcher-card-y: switcher.card-y;
+    out property <float> switcher-card-width: switcher.card-width;
+    out property <float> switcher-card-height: switcher.card-height;
+    out property <int> switcher-focused: switcher.focused-index;
+    out property <float> switcher-side-scale: switcher.side-scale;
+    out property <float> switcher-step: switcher.step;
+    out property <float> switcher-entry-lift: switcher.entry-lift;
+    out property <float> switcher-scroll: switcher.scroll-x;
+    out property <string> switcher-drag-id: switcher.drag-id;
+    out property <float> switcher-drag-y: switcher.drag-y;
+    in property <bool> app-visible;
+    in property <bool> connected;
+    in property <string> message;
+    in property <string> menu-app;
+    in property <[App]> apps;
+    in property <[App]> tasks;
+    in property <[Pane]> panes;
+    in property <int> window-menu: -1;
+    in property <bool> split-active;
+    in property <bool> split-resizing;
+    in property <bool> restore-available;
+    out property <float> menu-progress: 0;
+    callback request(string, string);
+
+    // These values are also read by the compositor. Coordinates are physical
+    // output pixels: the software theme surface always uses scale factor 1.
+    out property <bool> taskbar-overlay: true;
+    out property <float> app-header-height: 0;
+    out property <[float]> taskbar-rect: [0, root.height / 1px - 32, root.width / 1px, 32];
+    out property <[float]> content-rect: [0, 0, root.width / 1px, root.height / 1px];
+    out property <[float]> home-rect: [root.width / 1px / 2 - 180, root.height / 1px - 24, 360, 24];
+    out property <[float]> task-row: [16, root.height / 1px - 24, 72, 24];
+    out property <float> task-step: 72;
+    out property <int> task-count: 0;
+    // Three generous columns, two rows, with space below for the gesture bar.
+    out property <int> grid-columns: 3;
+    out property <int> grid-rows: 2;
+    out property <float> grid-step-x: min(360, (root.width / 1px - 48) / 3);
+    out property <float> launch-icon-size: min(140, grid-tile[3] - 36);
+    out property <float> grid-step-y: (root.height / 1px - 64) / 2;
+    out property <[float]> grid-tile: [(root.width / 1px - 3 * grid-step-x) / 2, 24, grid-step-x, grid-step-y - 12];
+    out property <[float]> menu-row: [16, 16, 200, 44];
+    out property <float> menu-step: 52;
+
+    // Full-bleed home wallpaper. App surfaces remain unobstructed when opened.
+    if !app-visible && !switcher-open: Image {
+        width: parent.width;
+        height: parent.height;
+        // Pre-rendered with scripts/render-wallpaper.sh to avoid SVG work on redraw.
+        source: @image-url("../assets/wallpaper.png");
+        image-fit: cover;
+    }
+    if !app-visible && !switcher-open && !switcher-background-mode: Rectangle {
+        background: transparent;
+        TouchArea { scroll-event(event) => { root.request("scroll-launcher", event.delta-y < 0px ? "1" : "-1"); return accept; } }
+        for app[index] in root.apps: AppTile {
+            x: (root.grid-tile[0] + mod(index, root.grid-columns) * root.grid-step-x) * 1px;
+            y: (root.grid-tile[1] + floor(index / root.grid-columns) * root.grid-step-y) * 1px;
+            width: root.grid-tile[2] * 1px; height: root.grid-tile[3] * 1px;
+            label: app.name;
+            activate => { root.request("activate", app.id); }
+        }
+    }
+    if app-visible && split-active && !switcher-open: SplitView {
+        panes: root.panes;
+        apps: root.apps;
+        resizing: root.split-resizing;
+        activate(slot, id) => { root.request(slot == 0 ? "split-pick-left" : "split-pick-right", id); }
+    }
+    if switcher-background-mode: Rectangle { background: #0b102b90; }
+    switcher := AppSwitcher {
+        visible: root.switcher-open;
+        active: root.switcher-open;
+        pointer-index: root.switcher-pointer-index;
+        apps: root.running-apps;
+        message: root.message;
+        request(action, id) => { root.request(action, id); }
+    }
+    out property <bool> gesture-revealed: gesture.revealed;
+    gesture := GestureBar {
+        auto-hide: root.app-visible && !root.switcher-open;
+        visible: !root.snapshot-mode;
+        x: root.home-rect[0] * 1px; y: root.home-rect[1] * 1px;
+        width: root.home-rect[2] * 1px; height: root.home-rect[3] * 1px;
+        can-split: root.app-visible && !root.switcher-open;
+        split(right) => { root.request(right ? "split-right" : "split-left", ""); }
+        home => { root.request("home", ""); }
+        overview => { root.request("switcher", ""); }
+    }
+}

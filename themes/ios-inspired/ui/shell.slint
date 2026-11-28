@@ -1,0 +1,210 @@
+// Theme API v2: Shell supplies data; this package supplies layout and controls.
+export struct App { id: string, name: string, selected: bool, state: string }
+component AppButton inherits Rectangle {
+    in property <string> label;
+    in property <bool> enabled: true;
+    in property <bool> selected;
+    in property <bool> tile: false;
+    in property <int> ordinal: 0;
+    in property <bool> destructive: false;
+    in property <bool> hold-enabled: false;
+    callback activate();
+    callback held();
+    callback scroll(int);
+    property <length> press-x;
+    property <length> press-y;
+    property <length> scroll-y;
+    property <bool> dragged;
+    property <bool> did-hold: false;
+    background: tile ? transparent : selected ? #ffffff38 : #ffffff14;
+    border-radius: 20px;
+    border-width: tile ? 0px : 1px;
+    border-color: selected ? #ffffff55 : #ffffff12;
+    if tile: Rectangle {
+        width: 80px; height: 80px; x: (parent.width - self.width) / 2; y: 4px;
+        border-radius: 22px;
+        background: mod(root.ordinal, 4) == 0 ? #548cf0 : mod(root.ordinal, 4) == 1 ? #a183ee : mod(root.ordinal, 4) == 2 ? #37baa9 : #e78b84;
+        border-width: 1px; border-color: #ffffff45;
+        Text { text: root.ordinal < 9 ? "0" + (root.ordinal + 1) : "" + (root.ordinal + 1); color: #ffffffed; font-size: 26px; font-weight: 500; horizontal-alignment: center; vertical-alignment: center; }
+    }
+    Text { x: 8px; y: root.tile ? 94px : 0px; height: root.tile ? 24px : parent.height; width: parent.width - 16px; text: label; color: root.destructive ? #ff9caa : #ffffff; font-size: root.tile ? 15px : 14px; font-weight: 500; horizontal-alignment: center; vertical-alignment: center; overflow: elide; }
+    Rectangle { background: touch.pressed ? #ffffff18 : transparent; border-radius: parent.border-radius; }
+    touch := TouchArea {
+        enabled: root.enabled;
+        pointer-event(event) => { if event.kind == PointerEventKind.down { root.did-hold = false; root.dragged = false; root.press-x = self.mouse-x; root.press-y = self.mouse-y; root.scroll-y = self.mouse-y; } }
+        moved => {
+            if self.pressed {
+                if abs(self.mouse-x - root.press-x) > 10px || abs(self.mouse-y - root.press-y) > 10px { root.dragged = true; }
+                if abs(self.mouse-y - root.scroll-y) > 30px { root.scroll(self.mouse-y < root.scroll-y ? 1 : -1); root.scroll-y = self.mouse-y; }
+            }
+        }
+        scroll-event(event) => { root.scroll(event.delta-y < 0px ? 1 : -1); return accept; }
+        clicked => { if !root.did-hold && !root.dragged { root.activate(); } }
+    }
+    Timer { interval: 550ms; running: touch.pressed && root.hold-enabled && !root.dragged; triggered => { if !root.did-hold { root.did-hold = true; root.held(); } } }
+}
+
+// Pane coordinates come from Shell; widgets never decide app geometry.
+export struct Pane { slot: int, x: float, y: float, w: float, h: float, name: string, selected: bool, occupied: bool }
+
+export component ShellTheme inherits Window {
+    background: transparent;
+    in property <bool> right-taskbar;
+    in property <bool> app-visible;
+    in property <bool> connected;
+    in property <string> message;
+    in property <string> menu-app;
+    in property <[App]> apps;
+    in property <[App]> tasks;
+    callback request(string, string);
+
+    in property <[Pane]> panes;
+    in property <int> window-menu: -1;
+    in property <bool> split-active;
+    in property <bool> restore-available;
+    out property <float> menu-progress: 0;
+    property <float> menu-velocity: 0;
+    property <float> menu-target: window-menu >= 0 ? 1 : 0;
+    property <int> menu-slot: 0;
+    property <length> pane-menu-x;
+    property <length> pane-menu-y;
+    property <length> pane-menu-width: min(320px, root.content-rect[2] * 1px - 24px);
+    changed window-menu => {
+        if root.window-menu >= 0 {
+            root.menu-slot = root.window-menu;
+            root.pane-menu-x = max(root.content-rect[0] * 1px + 12px, min((root.panes[root.panes.length > 1 ? root.window-menu : 0].x + root.panes[root.panes.length > 1 ? root.window-menu : 0].w) * 1px - root.pane-menu-width - 12px, root.width - root.pane-menu-width - 12px));
+            root.pane-menu-y = min(52px, max(8px, root.height - 212px));
+        }
+    }
+
+    // These values are also read by the compositor. Coordinates are physical
+    // output pixels: the software theme surface always uses scale factor 1.
+    property <float> rail: min(144, root.width / 1px / 3);
+    out property <[float]> taskbar-rect: [right-taskbar ? root.width / 1px - rail : 0, 0, rail, root.height / 1px];
+    out property <[float]> content-rect: [right-taskbar ? 0 : rail, 0, root.width / 1px - rail, root.height / 1px];
+    out property <[float]> home-rect: [taskbar-rect[0] + (rail - 72) / 2, root.height / 1px - 88, 72, 72];
+    out property <[float]> task-row: [taskbar-rect[0] + 16, 56, rail - 32, 56];
+    out property <float> task-step: 68;
+    out property <int> task-count: max(0, floor((home-rect[1] - 64) / task-step));
+    out property <int> grid-columns: max(1, floor((content-rect[2] - 64) / 160));
+    out property <int> grid-rows: max(1, floor((root.height / 1px - 72) / 136));
+    out property <float> grid-step-x: (content-rect[2] - 64) / grid-columns;
+    out property <float> grid-step-y: 136;
+    out property <[float]> grid-tile: [content-rect[0] + 32, 76, grid-step-x - 12, 120];
+    out property <[float]> menu-row: [content-rect[0] + 16, 24, min(260, content-rect[2] - 32), 44];
+    out property <float> menu-step: 52;
+    if !app-visible: Rectangle {
+        x: root.content-rect[0] * 1px; width: root.content-rect[2] * 1px; height: parent.height;
+        Image { source: @image-url("../assets/wallpaper.svg"); image-fit: cover; }
+        Text { x: 38px; y: 24px; text: "Apps"; font-size: 26px; font-weight: 600; color: #ffffff; }
+        TouchArea { scroll-event(event) => { root.request("scroll-launcher", event.delta-y < 0px ? "1" : "-1"); return accept; } }
+    }
+    if !app-visible: Rectangle {
+        background: transparent;
+        for app[index] in root.apps: AppButton {
+            x: (root.grid-tile[0] + mod(index, root.grid-columns) * root.grid-step-x) * 1px;
+            y: (root.grid-tile[1] + floor(index / root.grid-columns) * root.grid-step-y) * 1px;
+            width: root.grid-tile[2] * 1px; height: root.grid-tile[3] * 1px;
+            label: app.name; tile: true; ordinal: index;
+            activate => { root.request("activate", app.id); }
+            scroll(delta) => { root.request("scroll-launcher", delta > 0 ? "1" : "-1"); }
+        }
+    }
+    Rectangle {
+        x: root.taskbar-rect[0] * 1px; width: root.taskbar-rect[2] * 1px; height: parent.height;
+        background: @linear-gradient(180deg, #1a234a, #29345a);
+        Rectangle { x: 8px; y: 8px; width: parent.width - 16px; height: parent.height - 16px; background: #ffffff0a; border-radius: 28px; border-width: 1px; border-color: #ffffff15; }
+        Text { x: 12px; y: 25px; width: parent.width - 24px; horizontal-alignment: center; text: root.connected ? "CAROS" : "OFFLINE"; font-size: 11px; font-weight: 600; color: #d8def6; }
+        TouchArea { scroll-event(event) => { root.request("scroll-taskbar", event.delta-y < 0px ? "1" : "-1"); return accept; } }
+    }
+    for app[index] in root.tasks: AppButton {
+        x: root.task-row[0] * 1px; y: (root.task-row[1] + index * root.task-step) * 1px;
+        width: root.task-row[2] * 1px; height: root.task-row[3] * 1px;
+        label: app.name; selected: app.selected; hold-enabled: true;
+        activate => { root.request("activate", app.id); }
+        held => { root.request("menu", app.id); }
+        scroll(delta) => { root.request("scroll-taskbar", delta > 0 ? "1" : "-1"); }
+    }
+    AppButton {
+        x: root.home-rect[0] * 1px; y: root.home-rect[1] * 1px;
+        width: root.home-rect[2] * 1px; height: root.home-rect[3] * 1px;
+        label: "Home"; activate => { root.request("home", ""); }
+    }
+    if menu-app != "": Rectangle {
+        background: #070c2855;
+        TouchArea { clicked => { root.request("dismiss-menu", ""); } }
+        Rectangle {
+            x: root.menu-row[0] * 1px - 8px; y: root.menu-row[1] * 1px - 8px;
+            width: root.menu-row[2] * 1px + 16px; height: root.menu-step * 3px + 8px;
+            background: #202946ee; border-radius: 24px; border-width: 1px; border-color: #ffffff28;
+        }
+        for label[index] in ["Open", "Close", "Cancel"]: AppButton {
+            x: root.menu-row[0] * 1px; y: (root.menu-row[1] + index * root.menu-step) * 1px;
+            width: root.menu-row[2] * 1px; height: root.menu-row[3] * 1px;
+            label: label; destructive: index == 1;
+            activate => { root.request(index == 0 ? "activate" : index == 1 ? "close" : "dismiss-menu", root.menu-app); }
+        }
+    }
+
+    if root.panes.length == 2: Rectangle {
+        x: (root.panes[0].x + root.panes[0].w) * 1px; y: root.panes[0].y * 1px;
+        width: 8px; height: root.panes[0].h * 1px; background: #111722;
+    }
+    for pane in root.panes: Rectangle {
+        x: pane.x * 1px; y: pane.y * 1px; width: pane.w * 1px; height: 44px;
+        background: pane.selected ? #202c3e : #161f2d;
+        Text { x: 16px; width: parent.width - 80px; height: parent.height; text: pane.name; color: pane.selected ? #f5f7ff : #9facbf; font-size: 14px; vertical-alignment: center; overflow: elide; }
+        Rectangle { y: parent.height - 1px; width: parent.width; height: 1px; background: pane.selected ? #88b8f0 : #334052; }
+        AppButton {
+            x: parent.width - 56px; y: 2px; width: 48px; height: 40px;
+            enabled: pane.occupied; label: "•••"; activate => { root.request("pane-menu", "" + pane.slot); }
+        }
+    }
+    for pane in root.panes: Rectangle {
+        visible: !pane.occupied;
+        x: pane.x * 1px; y: (pane.y + 44) * 1px; width: pane.w * 1px; height: max(1, pane.h - 44) * 1px;
+        background: #111a29;
+        AppButton {
+            x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2;
+            width: min(220px, parent.width - 32px); height: 56px;
+            label: "Choose an app"; activate => { root.request("pane-pick", "" + pane.slot); }
+        }
+    }
+    Timer {
+        interval: 16ms;
+        running: abs(root.menu-target - root.menu-progress) > 0.001 || abs(root.menu-velocity) > 0.001;
+        triggered => {
+            root.menu-velocity += ((root.menu-target - root.menu-progress) * 420 - root.menu-velocity * 34) * 0.016;
+            root.menu-progress += root.menu-velocity * 0.016;
+            if abs(root.menu-target - root.menu-progress) < 0.001 && abs(root.menu-velocity) < 0.001 {
+                root.menu-progress = root.menu-target; root.menu-velocity = 0;
+            }
+        }
+    }
+    if root.menu-progress > 0.001: Rectangle {
+        opacity: min(1, max(0, root.menu-progress));
+        background: #05091135;
+        TouchArea { clicked => { root.request("pane-dismiss", ""); } }
+        Rectangle {
+            x: root.pane-menu-x; y: root.pane-menu-y + (1 - root.menu-progress) * 12px;
+            width: root.pane-menu-width; height: 200px; border-radius: 20px;
+            background: #202b3bf5; border-width: 1px; border-color: #ffffff25;
+            TouchArea {}
+            for label[index] in ["Move left", "Move right", "Smaller", "Larger", "Expand", "Restore split"]: AppButton {
+                x: 8px + mod(index, 2) * (parent.width - 16px) / 2;
+                y: 8px + floor(index / 2) * 48px;
+                width: (parent.width - 20px) / 2; height: 44px; label: label;
+                enabled: ((index != 2 && index != 3) || root.split-active) && (index != 5 || root.restore-available);
+                opacity: self.enabled ? 1 : 0.35;
+                activate => { root.request(index == 0 ? "pane-left" : index == 1 ? "pane-right" : index == 2 ? "pane-shrink" : index == 3 ? "pane-grow" : index == 4 ? "pane-expand" : "pane-restore", "" + root.menu-slot); }
+            }
+            AppButton { x: 8px; y: 152px; width: parent.width - 16px; height: 40px; label: "Done"; activate => { root.request("pane-dismiss", ""); } }
+        }
+    }
+
+    if message != "": Rectangle {
+        x: root.content-rect[0] * 1px; y: root.height - 26px; width: root.content-rect[2] * 1px; height: 26px;
+        background: #202946ee;
+        Text { x: 12px; width: parent.width - 24px; text: root.message; color: #ffffff; font-size: 12px; overflow: elide; vertical-alignment: center; }
+    }
+}

@@ -1,0 +1,101 @@
+// Invisible touch target around the floating handle; no layout space is reserved.
+export component GestureBar inherits Rectangle {
+    in property <bool> auto-hide: false;
+    out property <bool> revealed: true;
+    property <bool> pressed-hidden: false;
+    property <bool> has-revealed: false;
+    changed auto-hide => { root.has-revealed = false; root.revealed = !root.auto-hide; }
+    Timer {
+        interval: 1600ms;
+        running: root.auto-hide && root.revealed && !touch.pressed;
+        triggered => { root.revealed = false; }
+    }
+    in property <bool> can-split: false;
+    callback split(bool);
+    callback home();
+    callback overview();
+    property <bool> swiped: false;
+    background: transparent;
+    property <length> start-x;
+    property <length> start-y;
+    property <bool> armed: false;
+    property <float> lift: 0;
+    property <float> lift-velocity: 0;
+    property <float> stretch: 0;
+    property <float> stretch-velocity: 0;
+    property <float> pull: max(0, (start-y - touch.mouse-y) / 1px);
+    property <float> lift-target: touch.pressed ? 3 + min(33, pull / 4) : 0;
+    property <float> stretch-target: touch.pressed ? 1 + min(0.5, pull / 160) : 0;
+
+    // Underdamped springs keep momentum when the finger releases.
+    Timer {
+        interval: 16ms;
+        running: abs(root.lift-target - root.lift) > 0.01 || abs(root.lift-velocity) > 0.01
+            || abs(root.stretch-target - root.stretch) > 0.001 || abs(root.stretch-velocity) > 0.001;
+        triggered => {
+            root.lift-velocity += ((root.lift-target - root.lift) * 380 - root.lift-velocity * 24) * 0.016;
+            root.lift += root.lift-velocity * 0.016;
+            root.stretch-velocity += ((root.stretch-target - root.stretch) * 420 - root.stretch-velocity * 25) * 0.016;
+            root.stretch += root.stretch-velocity * 0.016;
+            if abs(root.lift-target - root.lift) < 0.01 && abs(root.lift-velocity) < 0.01 {
+                root.lift = root.lift-target; root.lift-velocity = 0;
+            }
+            if abs(root.stretch-target - root.stretch) < 0.001 && abs(root.stretch-velocity) < 0.001 {
+                root.stretch = root.stretch-target; root.stretch-velocity = 0;
+            }
+        }
+    }
+    Rectangle {
+        x: (parent.width - self.width) / 2;
+        y: parent.height - 16px - root.lift * 1px;
+        width: (240 + root.stretch * 32) * 1px;
+        height: (8 - max(0, root.stretch) * 0.6) * 1px;
+        border-radius: self.height / 2;
+        opacity: !root.auto-hide || root.revealed ? 1 : 0;
+        animate opacity { duration: root.has-revealed ? 180ms : 0ms; easing: ease-out; }
+        background: #fffffff0;
+        drop-shadow-color: #000000b0;
+        drop-shadow-blur: 18px;
+        drop-shadow-offset-y: 3px;
+    }
+    Timer {
+        interval: 300ms;
+        running: touch.pressed && root.armed && root.swiped && root.pull >= 24 && root.start-y - touch.mouse-y > abs(touch.mouse-x - root.start-x);
+        triggered => { root.armed = false; root.overview(); }
+    }
+    touch := TouchArea {
+        moved => {
+            if self.pressed && root.armed
+                && root.start-y - self.mouse-y >= 18px
+                && root.start-y - self.mouse-y > abs(self.mouse-x - root.start-x) {
+                root.swiped = true;
+            }
+        }
+        pointer-event(event) => {
+            if event.kind == PointerEventKind.down {
+                root.pressed-hidden = root.auto-hide && !root.revealed;
+                root.has-revealed = true;
+                root.revealed = true;
+                root.start-x = self.mouse-x;
+                root.start-y = self.mouse-y;
+                root.armed = true;
+                root.swiped = false;
+            }
+            if event.kind == PointerEventKind.up {
+                // The gesture is captured at press time. Its release may be anywhere
+                // in the window; only the synthetic out-of-window cancellation is rejected.
+                if root.armed && self.absolute-position.x + self.mouse-x >= 0px
+                    && self.absolute-position.y + self.mouse-y >= 0px {
+                    if root.can-split && abs(self.mouse-x - root.start-x) >= 48px
+                        && abs(self.mouse-x - root.start-x) > abs(self.mouse-y - root.start-y) {
+                        root.split(self.mouse-x > root.start-x);
+                    } else if (root.start-y - self.mouse-y >= 18px && root.start-y - self.mouse-y > abs(self.mouse-x - root.start-x))
+                        || (!root.pressed-hidden && abs(self.mouse-x - root.start-x) <= 10px && abs(self.mouse-y - root.start-y) <= 10px) {
+                        root.home();
+                    }
+                }
+                root.armed = false;
+            }
+        }
+    }
+}

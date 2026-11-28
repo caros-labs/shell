@@ -1,0 +1,23 @@
+export component AppTile inherits Rectangle {
+    in property <string> label;
+    callback activate();
+    property <length> icon-size: max(24px, min(140px, min(root.height - 36px, root.width - 24px)));
+    background: transparent;
+    accessible-role: button;
+    accessible-label: label;
+    property <color> tint: label == "Discord" ? #5865f2 : label == "Maps" ? #34b986 : label == "Spotify" ? #1db954 : label == "Music" ? #ec5480 : label == "Phone" ? #36bf65 : label == "Messages" ? #458bea : label == "Weather" ? #e9a343 : #788698;
+    Rectangle {
+        x: (parent.width - self.width) / 2; y: touch.pressed ? 3px : 0px;
+        width: root.icon-size; height: root.icon-size; border-radius: root.icon-size * 0.26;
+        background: @linear-gradient(155deg, root.tint.brighter(18%), root.tint.darker(10%));
+        border-width: 1px; border-color: #ffffff30;
+        drop-shadow-color: #15204a35; drop-shadow-blur: 16px; drop-shadow-offset-y: 6px;
+        opacity: touch.has-hover ? 0.88 : 1;
+        Image {
+            x: parent.width * 0.24; y: parent.height * 0.24; width: parent.width * 0.52; height: parent.height * 0.52;
+            source: root.label == "Discord" ? @image-url("../assets/discord.svg") : root.label == "Maps" ? @image-url("../assets/maps.svg") : (root.label == "Music" || root.label == "Spotify") ? @image-url("../assets/music.svg") : root.label == "Phone" ? @image-url("../assets/phone.svg") : root.label == "Messages" ? @image-url("../assets/messages.svg") : root.label == "Weather" ? @image-url("../assets/weather.svg") : @image-url("../assets/settings.svg");
+        }
+    }
+    Text { y: root.icon-size + 10px; width: parent.width; height: 28px; text: root.label; color: white; font-size: root.icon-size >= 100px ? 24px : 18px; font-weight: 600; horizontal-alignment: center; }
+    touch := TouchArea { clicked => { root.activate(); } }
+}

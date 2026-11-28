@@ -1,0 +1,53 @@
+name: Rust
+on:
+  push:
+    branches: [main, dev]
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: shell
+      - uses: actions/checkout@v4
+        with:
+          repository: caros-labs/sdk
+          ref: b958097a916f8fbc20f36589a7a297db69629148
+          path: sdk
+      - uses: actions/checkout@v4
+        with:
+          repository: caros-labs/core
+          ref: ee82069f6e1aa729d5a2a0de5885c500d91f844d
+          path: core
+      - uses: actions/checkout@v4
+        with:
+          repository: caros-labs/platform
+          ref: b3faf745a4d5acbbb4f5462f44872ce50836aedb
+          path: platform
+          token: ${{ secrets.CAROS_REPO_TOKEN || github.token }}
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - name: Install native dependencies
+        run: sudo apt-get update && sudo apt-get install -y libwayland-dev libegl1-mesa-dev libxkbcommon-dev
+      - name: Format, lint and unit tests
+        working-directory: shell
+        run: |
+          cargo fmt --check
+          cargo clippy --locked --all-targets -- -D warnings
+          cargo test --locked
+      - name: Build integration fixtures
+        run: |
+          cargo build --locked --manifest-path core/Cargo.toml --bin caros-core-api
+          cargo build --locked --manifest-path shell/Cargo.toml --example test_app
+      - name: Real Core and Wayland hosting integration
+        working-directory: shell
+        run: |
+          export XDG_RUNTIME_DIR="$(mktemp -d)"
+          trap 'rm -rf "$XDG_RUNTIME_DIR"' EXIT
+          cargo test --locked --bin caros-shell hosting_tests:: -- --ignored --test-threads=1
